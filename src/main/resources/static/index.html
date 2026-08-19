@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gerenciador de Tarefas</title>
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #f4f6f9; margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 800px; margin: 0 auto; background: #fff; padding: 25px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        h1 { margin-top: 0; color: #2c3e50; text-align: center; }
+        .form-group { display: flex; flex-direction: column; gap: 8px; margin-bottom: 15px; }
+        label { font-weight: bold; font-size: 14px; }
+        input, textarea, select, button { padding: 10px; border: 1px solid #ccc; border-radius: 5px; font-size: 14px; }
+        button { cursor: pointer; background-color: #27ae60; color: white; border: none; font-weight: bold; transition: 0.2s; }
+        button:hover { background-color: #219150; }
+        .btn-danger { background-color: #e74c3c; }
+        .btn-danger:hover { background-color: #c0392b; }
+        .btn-edit { background-color: #f39c12; margin-right: 5px; }
+        .btn-edit:hover { background-color: #d68910; }
+        .search-box { margin: 20px 0; display: flex; gap: 10px; }
+        .search-box input { flex: 1; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        th, td { padding: 12px; border-bottom: 1px solid #ddd; text-align: left; }
+        th { background-color: #f8f9fa; }
+        .badge { padding: 4px 8px; border-radius: 12px; font-size: 12px; font-weight: bold; }
+        .badge-pendente { background-color: #ffeaa7; color: #d63031; }
+        .badge-concluida { background-color: #55efc4; color: #00b894; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>To do List</h1>
+
+
+    <form id="taskForm" onsubmit="salvarTarefa(event)">
+        <input type="hidden" id="taskId">
+
+        <div class="form-group">
+            <label for="titulo">Título *</label>
+            <input type="text" id="titulo" placeholder="Ex: Projeto em Java" required>
+        </div>
+
+        <div class="form-group">
+            <label for="descricao">Descrição</label>
+            <textarea id="descricao" rows="3" placeholder="Detalhes da tarefa..."></textarea>
+        </div>
+
+        <div style="display: flex; gap: 15px;">
+            <div class="form-group" style="flex: 1;">
+                <label for="dataPrevista">Data Prevista</label>
+                <input type="date" id="dataPrevista">
+            </div>
+
+            <div class="form-group" style="flex: 1;">
+                <label for="status">Status</label>
+                <select id="status">
+                    <option value="Pendente">Pendente</option>
+                    <option value="Concluída">Concluída</option>
+                </select>
+            </div>
+        </div>
+
+        <button type="submit" id="btnSalvar">Adicionar Tarefa</button>
+        <button type="button" id="btnCancelar" style="display:none; background-color: #7f8c8d;" onclick="limparFormulario()">Cancelar Edição</button>
+    </form>
+
+    <hr style="margin: 25px 0; border: 0; border-top: 1px solid #eee;">
+
+
+    <div class="search-box">
+        <input type="text" id="campoBusca" placeholder="Pesquisar por título..." oninput="carregarTarefas()">
+    </div>
+
+
+    <table>
+        <thead>
+        <tr>
+            <th>Título</th>
+            <th>Descrição</th>
+            <th>Data</th>
+            <th>Status</th>
+            <th>Ações</th>
+        </tr>
+        </thead>
+        <tbody id="tabelaTarefas">
+
+        </tbody>
+    </table>
+</div>
+
+<script>
+    const API_URL = '/api/tasks';
+
+
+    document.addEventListener('DOMContentLoaded', carregarTarefas);
+
+
+    async function carregarTarefas() {
+        const busca = document.getElementById('campoBusca').value;
+        const url = busca ? `${API_URL}?busca=${encodeURIComponent(busca)}` : API_URL;
+
+        const response = await fetch(url);
+        const tarefas = await response.json();
+
+        const tbody = document.getElementById('tabelaTarefas');
+        tbody.innerHTML = '';
+
+        tarefas.forEach(t => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td><strong>${t.titulo}</strong></td>
+                <td>${t.descricao || '-'}</td>
+                <td>${t.dataPrevista ? formatarData(t.dataPrevista) : '-'}</td>
+                <td><span class="badge badge-${t.status.toLowerCase()}">${t.status}</span></td>
+                <td>
+                    <button class="btn-edit" onclick="prepararEdicao(${t.id}, '${t.titulo}', '${t.descricao || ''}', '${t.dataPrevista || ''}', '${t.status}')">Editar</button>
+                    <button class="btn-danger" onclick="excluirTarefa(${t.id})">Excluir</button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+
+    async function salvarTarefa(event) {
+        event.preventDefault();
+
+        const id = document.getElementById('taskId').value;
+        const titulo = document.getElementById('titulo').value.trim();
+        const descricao = document.getElementById('descricao').value;
+        const dataPrevista = document.getElementById('dataPrevista').value;
+        const status = document.getElementById('status').value;
+
+        if (!titulo) {
+            alert('O título da tarefa é obrigatório!');
+            return;
+        }
+
+        const taskData = { titulo, descricao, dataPrevista: dataPrevista || null, status };
+
+        let response;
+        if (id) {
+            // Edição (PUT)
+            response = await fetch(`${API_URL}/${id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(taskData)
+            });
+        } else {
+            // Criação (POST)
+            response = await fetch(API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(taskData)
+            });
+        }
+
+        if (response.ok) {
+            limparFormulario();
+            carregarTarefas();
+        } else {
+            alert('Erro ao salvar tarefa.');
+        }
+    }
+
+
+    async function excluirTarefa(id) {
+        if (confirm('Tem certeza que deseja excluir esta tarefa?')) {
+            await fetch(`${API_URL}/${id}`, { method: 'DELETE' });
+            carregarTarefas();
+        }
+    }
+
+
+    function prepararEdicao(id, titulo, descricao, dataPrevista, status) {
+        document.getElementById('taskId').value = id;
+        document.getElementById('titulo').value = titulo;
+        document.getElementById('descricao').value = descricao;
+        document.getElementById('dataPrevista').value = dataPrevista;
+        document.getElementById('status').value = status;
+
+        document.getElementById('btnSalvar').textContent = 'Atualizar Tarefa';
+        document.getElementById('btnCancelar').style.display = 'inline-block';
+    }
+
+    function limparFormulario() {
+        document.getElementById('taskId').value = '';
+        document.getElementById('taskForm').reset();
+        document.getElementById('btnSalvar').textContent = 'Adicionar Tarefa';
+        document.getElementById('btnCancelar').style.display = 'none';
+    }
+
+    function formatarData(dataIso) {
+        if (!dataIso) return '-';
+        const [ano, mes, dia] = dataIso.split('-');
+        return `${dia}/${mes}/${ano}`;
+    }
+</script>
+
+</body>
+</html>
